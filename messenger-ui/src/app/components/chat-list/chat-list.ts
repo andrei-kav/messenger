@@ -1,4 +1,4 @@
-import {Component, inject, input, InputSignal, signal, WritableSignal} from '@angular/core';
+import {Component, inject, input, InputSignal, output, OutputEmitterRef, signal, WritableSignal} from '@angular/core';
 import {ChatResponse} from '../../services/models/chat-response';
 import {DatePipe} from '@angular/common';
 import {UserResponse} from '../../services/models/user-response';
@@ -18,6 +18,7 @@ export class ChatList {
   private api: Api = inject(Api);
 
   chats: InputSignal<ChatResponse[]> = input<ChatResponse[]>([]);
+  chatSelected: OutputEmitterRef<ChatResponse> = output<ChatResponse>();
 
   searchNewContact: WritableSignal<boolean> = signal(false);
   contacts: WritableSignal<UserResponse[]> = signal<UserResponse[]>([]);
@@ -33,7 +34,7 @@ export class ChatList {
   }
 
   onChatClicked(chat: ChatResponse): void {
-
+    this.chatSelected.emit(chat);
   }
 
   wrapMessage(lastMessage: string | undefined): string {

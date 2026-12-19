@@ -46,9 +46,7 @@
         <div class="d-flex flex-column align-items-end">
           <span class="msg-date"
                 [class.unread]="typeof chat.unreadCount === 'number' && chat.unreadCount > 0"
-          >
-            {{ chat.lastMessageTime | date: 'dd.MM.yy HH:mm' }}
-          </span>
+          >{{ chat.lastMessageTime | date: 'dd.MM.yy HH:mm' }}</span>
           @if (typeof chat.unreadCount === 'number' && chat.unreadCount > 0) {
             <small class="unread-msg-badge">{{ chat.unreadCount }}</small>
           }

@@ -1,14 +1,20 @@
-import {Component, inject, OnInit} from '@angular/core';
+import {Component, inject, OnInit, signal, WritableSignal} from '@angular/core';
 import {ChatList} from '../../components/chat-list/chat-list';
 import {ChatResponse} from '../../services/models/chat-response';
-import {getChatsByReceiver} from '../../services/functions';
+import {getChatsByReceiver, getMessages, saveMessage, setMessagesToSeen} from '../../services/functions';
 import {Api} from '../../services/api';
 import {KeycloakService} from '../../utils/keycloak/keycloak.service';
+import {MessageResponse} from '../../services/models/message-response';
+import {DatePipe} from '@angular/common';
+import {PickerComponent} from '@ctrl/ngx-emoji-mart';
+import {FormsModule} from '@angular/forms';
+import {EmojiData} from '@ctrl/ngx-emoji-mart/ngx-emoji';
+import {MessageRequest} from '../../services/models/message-request';
 
 @Component({
   selector: 'app-main',
   imports: [
-    ChatList
+    ChatList, DatePipe, PickerComponent, FormsModule
   ],
   templateUrl: './main.html',
   styleUrl: './main.scss',
@@ -19,6 +25,11 @@ export class Main implements OnInit {
   private keycloakService: KeycloakService = inject(KeycloakService);
 
   chats: ChatResponse[] = [];
+  chatMessages: MessageResponse[] = [];
+  messageContent: string = '';
+
+  selectedChat: WritableSignal<ChatResponse | null> = signal(null);
+  showEmojis: WritableSignal<boolean> = signal(false);
 
   constructor() {
   }
@@ -38,5 +49,85 @@ export class Main implements OnInit {
 
   userProfile() {
     this.keycloakService.accountManagement();
+  }
+
+  onChatSelected(chat: ChatResponse): void {
+    this.selectedChat.set(chat);
+    this.getAllChatMessages(chat.id as string);
+    this.setMessagesToSeen();
+    this.selectedChat.update(chat => ({...chat, unreadCount: 0}));
+  }
+
+  private getAllChatMessages(id: string): void {
+    this.api.invoke(getMessages, {'chat-id': id})
+      .then((response: MessageResponse[]) => this.chatMessages = response);
+  }
+
+  private setMessagesToSeen() {
+    this.api.invoke(setMessagesToSeen, {'chat-id': this.selectedChat()?.id as string});
+  }
+
+  isSelfMessage(message: MessageResponse) {
+    return message.senderId === this.keycloakService.userId;
+  }
+
+  onMediaUploaded(target: EventTarget | null) {
+
+  }
+
+  onEmojiSelected(emojiSelected: any) {
+    const emoji: EmojiData = emojiSelected.emoji;
+    this.messageContent += emoji.native;
+  }
+
+  keyDown(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      this.sendMessage();
+    }
+  }
+
+  onInputMessageClicked() {
+    this.setMessagesToSeen();
+  }
+
+  sendMessage() {
+    if (this.messageContent && this.selectedChat()) {
+      const messageReq: MessageRequest = {
+        chatId: this.selectedChat()?.id,
+        senderId: this.getSenderId(),
+        receiverId: this.getReceiverId(),
+        content: this.messageContent,
+        type: "TEXT"
+      };
+      this.api.invoke(saveMessage, {body: messageReq})
+        .then((response) => {
+          const messageRes: MessageResponse = {
+            senderId: this.getSenderId(),
+            receiverId: this.getReceiverId(),
+            content: this.messageContent,
+            state: "SENT",
+            type: "TEXT",
+            createdAt: new Date().toString()
+          };
+          this.selectedChat.update(chat => ({...chat, lastMessage: this.messageContent}));
+          this.chatMessages.push(messageRes);
+          this.messageContent = '';
+          this.showEmojis.set(false);
+        });
+    }
+  }
+
+  private getSenderId(): string {
+    if (this.selectedChat()?.senderId === this.keycloakService.userId) {
+      return this.selectedChat()?.senderId as string;
+    }
+    return this.selectedChat()?.receiverId as string;
+  }
+
+  private getReceiverId(): string {
+    if (this.selectedChat()?.senderId === this.keycloakService.userId) {
+      return this.selectedChat()?.receiverId as string;
+    }
+    return this.selectedChat()?.senderId as string;
   }
 }
