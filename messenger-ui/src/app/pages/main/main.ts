@@ -24,10 +24,10 @@ export class Main implements OnInit {
   private api: Api = inject(Api);
   private keycloakService: KeycloakService = inject(KeycloakService);
 
-  chats: ChatResponse[] = [];
-  chatMessages: MessageResponse[] = [];
   messageContent: string = '';
 
+  chats: WritableSignal<ChatResponse[]> = signal([]);
+  chatMessages: WritableSignal<MessageResponse[]> = signal([]);
   selectedChat: WritableSignal<ChatResponse | null> = signal(null);
   showEmojis: WritableSignal<boolean> = signal(false);
 
@@ -40,7 +40,7 @@ export class Main implements OnInit {
 
   private getAllCharts(): void {
     this.api.invoke(getChatsByReceiver)
-      .then((res: ChatResponse[]) => this.chats = res)
+      .then((res: ChatResponse[]) => this.chats.set(res))
   }
 
   logout() {
@@ -52,6 +52,13 @@ export class Main implements OnInit {
   }
 
   onChatSelected(chat: ChatResponse): void {
+    if (!this.chats().find((existing: ChatResponse) => existing.id === chat.id)) {
+      // in case if the selected chat is just created
+      this.chats.update((chats: ChatResponse[]) => {
+        chats.unshift(chat);
+        return chats;
+      });
+    }
     this.selectedChat.set(chat);
     this.getAllChatMessages(chat.id as string);
     this.setMessagesToSeen();
@@ -60,7 +67,7 @@ export class Main implements OnInit {
 
   private getAllChatMessages(id: string): void {
     this.api.invoke(getMessages, {'chat-id': id})
-      .then((response: MessageResponse[]) => this.chatMessages = response);
+      .then((response: MessageResponse[]) => this.chatMessages.set(response));
   }
 
   private setMessagesToSeen() {
@@ -110,7 +117,7 @@ export class Main implements OnInit {
             createdAt: new Date().toString()
           };
           this.selectedChat.update(chat => ({...chat, lastMessage: this.messageContent}));
-          this.chatMessages.push(messageRes);
+          this.chatMessages.update(messages => [...messages, messageRes]);
           this.messageContent = '';
           this.showEmojis.set(false);
         });

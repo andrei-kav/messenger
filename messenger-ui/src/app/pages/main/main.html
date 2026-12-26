@@ -18,7 +18,7 @@
     <div class="d-flex w-100">
       <div class="col-3 overflow-x-scroll">
         <app-chat-list
-          [chats]="chats"
+          [chats]="chats()"
           (chatSelected)="onChatSelected($event)"
         ></app-chat-list>
       </div>
@@ -47,7 +47,7 @@
               </div>
             </div>
             <div #scrollableDiv class="h-100 bg-chat p-3 overflow-x-scroll">
-              @for (message of chatMessages; track message) {
+              @for (message of chatMessages(); track message) {
                 @if (isSelfMessage(message)) {
                   <div class="message-box self">
                     <div class="d-flex flex-column">

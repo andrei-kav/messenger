@@ -3,7 +3,8 @@ import {ChatResponse} from '../../services/models/chat-response';
 import {DatePipe} from '@angular/common';
 import {UserResponse} from '../../services/models/user-response';
 import {Api} from '../../services/api';
-import {getAllUsers} from '../../services/functions';
+import {createChat, getAllUsers} from '../../services/functions';
+import {KeycloakService} from '../../utils/keycloak/keycloak.service';
 
 @Component({
   selector: 'app-chat-list',
@@ -16,6 +17,7 @@ import {getAllUsers} from '../../services/functions';
 export class ChatList {
 
   private api: Api = inject(Api);
+  private keycloakService: KeycloakService = inject(KeycloakService);
 
   chats: InputSignal<ChatResponse[]> = input<ChatResponse[]>([]);
   chatSelected: OutputEmitterRef<ChatResponse> = output<ChatResponse>();
@@ -44,7 +46,22 @@ export class ChatList {
     return lastMessage?.substring(0, 17) + "...";
   }
 
-  selectContact(): void {
-
+  selectContact(contact: UserResponse): void {
+    this.api.invoke(createChat, {
+      'sender-id': this.keycloakService.userId,
+      'receiver-id': contact.id as string
+    }).then(result => {
+      const chat: ChatResponse = {
+        id: result.response,
+        name: contact.firstName + " " + contact.lastName,
+        recipientOnline: contact.online,
+        lastMessageTime: contact.lastSeen,
+        senderId: this.keycloakService.userId,
+        receiverId: contact.id
+      };
+      // this.chats().unshift(chat);
+      this.searchNewContact.set(false);
+      this.chatSelected.emit(chat);
+    })
   }
 }
