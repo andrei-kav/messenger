@@ -51,6 +51,14 @@ public class Chat extends BaseAuditingEntity {
     }
 
     @Transient
+    public String geTargetName(final String senderId) {
+        if (sender.getId().equals(senderId)) {
+            return sender.getFullName();
+        }
+        return recipient.getFullName();
+    }
+
+    @Transient
     public long getUnreadMessage(final String senderId) {
         return messages
                 .stream()

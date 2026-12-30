@@ -42,7 +42,7 @@ public class MessageService {
 
         Notification notification = Notification.builder()
                 .chatId(chat.getId())
-                .chatName(chat.getName(message.getSenderId()))
+                .chatName(chat.geTargetName(message.getSenderId()))
                 .messageType(messageRequest.getType())
                 .content(messageRequest.getContent())
                 .senderId(messageRequest.getSenderId())

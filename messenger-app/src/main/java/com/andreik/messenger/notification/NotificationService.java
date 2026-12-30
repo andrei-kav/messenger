@@ -14,6 +14,6 @@ public class NotificationService {
 
     public void sendNotification(String receiverId, Notification notification) {
         log.info("Sending WS notification to {} with payload {}", receiverId, notification);
-        messagingTemplate.convertAndSendToUser(receiverId, "/chat", notification);
+        messagingTemplate.convertAndSendToUser(receiverId, "/queue/chat", notification);
     }
 }

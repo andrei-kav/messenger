@@ -26,9 +26,21 @@ public class KeycloakJwtAuthenticationConverter implements Converter<Jwt, Abstra
     }
 
     private Collection<? extends GrantedAuthority> extractResourceRoles(@NotNull Jwt source) {
-        var resourceAccess = new HashMap<>(source.getClaim("resource_access"));
-        var eternal = (Map<String, List<String>>)resourceAccess.get("account");
-        var roles = eternal.get("roles");
+        Map<String, Object> resourceAccess = source.getClaim("resource_access");
+        if (resourceAccess == null) {
+            return Collections.emptySet();
+        }
+
+        Map<String, Object> account = (Map<String, Object>) resourceAccess.get("account");
+        if (account == null) {
+            return Collections.emptySet();
+        }
+
+        List<String> roles = (List<String>) account.get("roles");
+        if (roles == null) {
+            return Collections.emptySet();
+        }
+
         return roles.stream()
                 .map(role -> new SimpleGrantedAuthority("ROLE_" + role.replace("-", "_")))
                 .collect(Collectors.toSet());

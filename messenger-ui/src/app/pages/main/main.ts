@@ -1,4 +1,4 @@
-import {Component, inject, OnInit, signal, WritableSignal} from '@angular/core';
+import {Component, inject, OnDestroy, OnInit, signal, WritableSignal} from '@angular/core';
 import {ChatList} from '../../components/chat-list/chat-list';
 import {ChatResponse} from '../../services/models/chat-response';
 import {getChatsByReceiver, getMessages, saveMessage, setMessagesToSeen} from '../../services/functions';
@@ -10,6 +10,9 @@ import {PickerComponent} from '@ctrl/ngx-emoji-mart';
 import {FormsModule} from '@angular/forms';
 import {EmojiData} from '@ctrl/ngx-emoji-mart/ngx-emoji';
 import {MessageRequest} from '../../services/models/message-request';
+import SockJS from 'sockjs-client';
+import * as Stomp from 'stompjs';
+import {Notification} from './notification';
 
 @Component({
   selector: 'app-main',
@@ -19,7 +22,7 @@ import {MessageRequest} from '../../services/models/message-request';
   templateUrl: './main.html',
   styleUrl: './main.scss',
 })
-export class Main implements OnInit {
+export class Main implements OnInit, OnDestroy {
 
   private api: Api = inject(Api);
   private keycloakService: KeycloakService = inject(KeycloakService);
@@ -31,11 +34,25 @@ export class Main implements OnInit {
   selectedChat: WritableSignal<ChatResponse | null> = signal(null);
   showEmojis: WritableSignal<boolean> = signal(false);
 
+  private socketClient: Stomp.Client | undefined = undefined;
+  private notificationSubscription: Stomp.Subscription | undefined = undefined;
+
   constructor() {
   }
 
   ngOnInit(): void {
+    this.initWebSocket();
     this.getAllCharts();
+  }
+
+  ngOnDestroy(): void {
+    if (this.socketClient) {
+      this.socketClient.disconnect(() => {
+        console.log("web socket connection disconnected")
+      });
+      this.notificationSubscription?.unsubscribe();
+      this.socketClient = undefined;
+    }
   }
 
   private getAllCharts(): void {
@@ -136,5 +153,92 @@ export class Main implements OnInit {
       return this.selectedChat()?.receiverId as string;
     }
     return this.selectedChat()?.senderId as string;
+  }
+
+  private initWebSocket(): void {
+    if (this.keycloakService.keycloak.tokenParsed?.sub) {
+      let ws: WebSocket = new SockJS("http://localhost:8080/ws");
+      this.socketClient = Stomp.over(ws);
+      // const subUrl = `/users/${this.keycloakService.keycloak.tokenParsed?.sub}/chat`;
+      const subUrl = '/users/queue/chat';
+      this.socketClient.connect({Authorization: `Bearer ${this.keycloakService.keycloak.token}`},
+        // once we are connected to websocket
+        // callback function
+        () => {
+          console.log('STOMP connected');
+          this.notificationSubscription = this.socketClient?.subscribe(subUrl,
+            (message: any) => {
+              if (message.body) {
+                const notification: Notification = JSON.parse(message.body);
+                this.handleNotification(notification);
+              }
+            },
+            () => console.error("Error while connecting to websocket")
+          );
+        },
+        (error) => {
+          console.error('STOMP connection error:', error);
+        })
+    }
+  }
+
+  private handleNotification(notification: Notification): void {
+    if (!notification) {
+      return;
+    }
+    if (this.selectedChat()?.id === notification.chatId) {
+      switch (notification.type) {
+        case "MESSAGE":
+        case "IMAGE":
+          const message: MessageResponse = {
+            senderId: notification.senderId,
+            receiverId: notification.receiverId,
+            content: notification.content,
+            type: notification.messageType,
+            media: notification.media,
+            createdAt: new Date().toString()
+          };
+          this.selectedChat.update((chat: ChatResponse | null) => {
+            if (!chat) return chat;
+            chat.lastMessage = notification.type === "IMAGE"
+              ? "Attachment"
+              : notification.content;
+            return chat;
+          });
+          this.chatMessages.update((messages: MessageResponse[]) => [...messages, message]);
+          break;
+        case "SEEN":
+          this.chatMessages.update((messages: MessageResponse[]) => messages.map((message: MessageResponse) => {
+            message.state = "SEEN";
+            return message;
+          }));
+          break;
+      }
+    } else {
+      if (this.chats().find((chat: ChatResponse) => chat.id === notification.chatId)) {
+        this.chats.update((chats: ChatResponse[]) => chats.map((chat: ChatResponse) => {
+          if (chat.id === notification.chatId) {
+            if (["MESSAGE", "IMAGE"].includes(notification.type as string)) {
+              chat.lastMessage = notification.type === "MESSAGE" ? notification.content : "Attachment";
+              chat.lastMessageTime = new Date().toString();
+              chat.unreadCount! += 1;
+            }
+          }
+          return chat;
+        }))
+      } else if (notification.type === "MESSAGE") {
+        // new chat needs to be created
+        const newChat: ChatResponse = {
+          id: notification.chatId,
+          senderId: notification.senderId,
+          receiverId: notification.receiverId,
+          lastMessage: notification.content,
+          name: notification.chatName,
+          unreadCount: 1,
+          lastMessageTime: new Date().toString()
+        };
+        this.chats.update((chats: ChatResponse[]) => [newChat, ...chats]);
+      }
+    }
   }
 }
