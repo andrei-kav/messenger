@@ -1,7 +1,7 @@
 import {Component, inject, OnDestroy, OnInit, signal, WritableSignal} from '@angular/core';
 import {ChatList} from '../../components/chat-list/chat-list';
 import {ChatResponse} from '../../services/models/chat-response';
-import {getChatsByReceiver, getMessages, saveMessage, setMessagesToSeen} from '../../services/functions';
+import {getChatsByReceiver, getMessages, saveMessage, setMessagesToSeen, uploadMedia} from '../../services/functions';
 import {Api} from '../../services/api';
 import {KeycloakService} from '../../utils/keycloak/keycloak.service';
 import {MessageResponse} from '../../services/models/message-response';
@@ -91,12 +91,40 @@ export class Main implements OnInit, OnDestroy {
     this.api.invoke(setMessagesToSeen, {'chat-id': this.selectedChat()?.id as string});
   }
 
+  private uploadMedia(file: File) {
+    return this.api.invoke(uploadMedia, {
+      'chat-id': this.selectedChat()?.id as string,
+      body: {file: file}
+    });
+  }
+
   isSelfMessage(message: MessageResponse) {
     return message.senderId === this.keycloakService.userId;
   }
 
   onMediaUploaded(target: EventTarget | null) {
-
+    const file = this.extractFileFromTarget(target);
+    if (file !== null) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (reader.result) {
+          const mediaLines = reader.result.toString().split(',')[1];
+          this.uploadMedia(file).then(() => {
+            const message: MessageResponse = {
+              senderId: this.getSenderId(),
+              receiverId: this.getReceiverId(),
+              content: "Attachment",
+              type: "IMAGE",
+              state: "SENT",
+              media: [mediaLines],
+              createdAt: new Date().toString()
+            };
+            this.chatMessages.update((messages: MessageResponse[]) => [...messages, message]);
+          })
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   }
 
   onEmojiSelected(emojiSelected: any) {
@@ -240,5 +268,13 @@ export class Main implements OnInit, OnDestroy {
         this.chats.update((chats: ChatResponse[]) => [newChat, ...chats]);
       }
     }
+  }
+
+  private extractFileFromTarget(target: EventTarget | null): File | null {
+    const htmlInputTarget = target as HTMLInputElement;
+    if (target === null || htmlInputTarget.files === null) {
+      return null;
+    }
+    return htmlInputTarget.files[0];
   }
 }
