@@ -1,4 +1,14 @@
-import {Component, inject, OnDestroy, OnInit, signal, WritableSignal} from '@angular/core';
+import {
+  AfterViewChecked,
+  Component,
+  ElementRef,
+  inject,
+  OnDestroy,
+  OnInit,
+  signal,
+  ViewChild,
+  WritableSignal
+} from '@angular/core';
 import {ChatList} from '../../components/chat-list/chat-list';
 import {ChatResponse} from '../../services/models/chat-response';
 import {getChatsByReceiver, getMessages, saveMessage, setMessagesToSeen, uploadMedia} from '../../services/functions';
@@ -22,7 +32,9 @@ import {Notification} from './notification';
   templateUrl: './main.html',
   styleUrl: './main.scss',
 })
-export class Main implements OnInit, OnDestroy {
+export class Main implements OnInit, AfterViewChecked, OnDestroy {
+
+  @ViewChild('scrollableDiv') scrollableDiv!: ElementRef<HTMLDivElement>;
 
   private api: Api = inject(Api);
   private keycloakService: KeycloakService = inject(KeycloakService);
@@ -43,6 +55,10 @@ export class Main implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.initWebSocket();
     this.getAllCharts();
+  }
+
+  ngAfterViewChecked(): void {
+    this.scrollBottom();
   }
 
   ngOnDestroy(): void {
@@ -79,7 +95,6 @@ export class Main implements OnInit, OnDestroy {
     this.selectedChat.set(chat);
     this.getAllChatMessages(chat.id as string);
     this.setMessagesToSeen();
-    this.selectedChat.update(chat => ({...chat, unreadCount: 0}));
   }
 
   private getAllChatMessages(id: string): void {
@@ -89,6 +104,13 @@ export class Main implements OnInit, OnDestroy {
 
   private setMessagesToSeen() {
     this.api.invoke(setMessagesToSeen, {'chat-id': this.selectedChat()?.id as string});
+    this.selectedChat.update(chat => ({...chat, unreadCount: 0}));
+    this.chats.update((chats: ChatResponse[]) => chats.map((chat: ChatResponse) => {
+      if (chat.id === this.selectedChat()?.id) {
+        return {...chat, unreadCount: 0};
+      }
+      return chat;
+    }));
   }
 
   private uploadMedia(file: File) {
@@ -153,7 +175,7 @@ export class Main implements OnInit, OnDestroy {
       };
       this.api.invoke(saveMessage, {body: messageReq})
         .then((response) => {
-          const messageRes: MessageResponse = {
+          const message: MessageResponse = {
             senderId: this.getSenderId(),
             receiverId: this.getReceiverId(),
             content: this.messageContent,
@@ -161,8 +183,22 @@ export class Main implements OnInit, OnDestroy {
             type: "TEXT",
             createdAt: new Date().toString()
           };
-          this.selectedChat.update(chat => ({...chat, lastMessage: this.messageContent}));
-          this.chatMessages.update(messages => [...messages, messageRes]);
+          this.selectedChat.update((chat) => ({
+            ...chat,
+            lastMessage: message.content,
+            lastMessageTime: message.createdAt,
+          }));
+          this.chatMessages.update(messages => [...messages, message]);
+          this.chats.update((chats: ChatResponse[]) => chats.map((chat: ChatResponse) => {
+            if (chat.id === this.selectedChat()?.id) {
+              return {
+                ...chat,
+                lastMessage: message.content,
+                lastMessageTime: message.createdAt,
+              }
+            }
+            return chat;
+          }));
           this.messageContent = '';
           this.showEmojis.set(false);
         });
@@ -214,59 +250,64 @@ export class Main implements OnInit, OnDestroy {
     if (!notification) {
       return;
     }
-    if (this.selectedChat()?.id === notification.chatId) {
-      switch (notification.type) {
-        case "MESSAGE":
-        case "IMAGE":
-          const message: MessageResponse = {
-            senderId: notification.senderId,
-            receiverId: notification.receiverId,
-            content: notification.content,
-            type: notification.messageType,
-            media: notification.media,
-            createdAt: new Date().toString()
-          };
-          this.selectedChat.update((chat: ChatResponse | null) => {
-            if (!chat) return chat;
-            chat.lastMessage = notification.type === "IMAGE"
-              ? "Attachment"
-              : notification.content;
-            return chat;
-          });
-          this.chatMessages.update((messages: MessageResponse[]) => [...messages, message]);
-          break;
-        case "SEEN":
-          this.chatMessages.update((messages: MessageResponse[]) => messages.map((message: MessageResponse) => {
-            message.state = "SEEN";
-            return message;
-          }));
-          break;
-      }
-    } else {
-      if (this.chats().find((chat: ChatResponse) => chat.id === notification.chatId)) {
-        this.chats.update((chats: ChatResponse[]) => chats.map((chat: ChatResponse) => {
-          if (chat.id === notification.chatId) {
-            if (["MESSAGE", "IMAGE"].includes(notification.type as string)) {
-              chat.lastMessage = notification.type === "MESSAGE" ? notification.content : "Attachment";
-              chat.lastMessageTime = new Date().toString();
-              chat.unreadCount! += 1;
+    if (this.chats().find((chat: ChatResponse) => chat.id === notification.chatId)) {
+      this.chats.update((chats: ChatResponse[]) => chats.map((chat: ChatResponse) => {
+        if (chat.id === notification.chatId) {
+          if (["MESSAGE", "IMAGE"].includes(notification.type as string)) {
+            return {
+              ...chat,
+              lastMessage: notification.type === "MESSAGE" ? notification.content : "Attachment",
+              lastMessageTime: new Date().toString(),
+              unreadCount: (chat.unreadCount ?? 0) + 1,
             }
           }
-          return chat;
-        }))
-      } else if (notification.type === "MESSAGE") {
-        // new chat needs to be created
-        const newChat: ChatResponse = {
-          id: notification.chatId,
-          senderId: notification.senderId,
-          receiverId: notification.receiverId,
-          lastMessage: notification.content,
-          name: notification.chatName,
-          unreadCount: 1,
-          lastMessageTime: new Date().toString()
-        };
-        this.chats.update((chats: ChatResponse[]) => [newChat, ...chats]);
+        }
+        return chat;
+      }));
+
+      if (this.selectedChat()?.id === notification.chatId) {
+        switch (notification.type) {
+          case "MESSAGE":
+          case "IMAGE":
+            const message: MessageResponse = {
+              senderId: notification.senderId,
+              receiverId: notification.receiverId,
+              content: notification.content,
+              type: notification.messageType,
+              media: notification.media,
+              createdAt: new Date().toString()
+            };
+            this.selectedChat.update((chat: ChatResponse | null) => {
+              if (!chat) return chat;
+              return {
+                ...chat,
+                lastMessage: notification.type === "MESSAGE" ? notification.content : "Attachment",
+                lastMessageTime: message.createdAt,
+                unreadCount: (chat.unreadCount ?? 0) + 1,
+              };
+            });
+            this.chatMessages.update((messages: MessageResponse[]) => [...messages, message]);
+            break;
+          case "SEEN":
+            this.chatMessages.update((messages: MessageResponse[]) => messages.map((message: MessageResponse) => {
+              message.state = "SEEN";
+              return message;
+            }));
+            break;
+        }
       }
+    } else if (notification.type === "MESSAGE") {
+      // new chat needs to be created
+      const newChat: ChatResponse = {
+        id: notification.chatId,
+        senderId: notification.senderId,
+        receiverId: notification.receiverId,
+        lastMessage: notification.content,
+        name: notification.chatName,
+        unreadCount: 1,
+        lastMessageTime: new Date().toString()
+      };
+      this.chats.update((chats: ChatResponse[]) => [newChat, ...chats]);
     }
   }
 
@@ -276,5 +317,12 @@ export class Main implements OnInit, OnDestroy {
       return null;
     }
     return htmlInputTarget.files[0];
+  }
+
+  private scrollBottom(): void {
+    if (this.scrollableDiv) {
+      const div: HTMLDivElement = this.scrollableDiv.nativeElement;
+      div.scrollTop = div.scrollHeight;
+    }
   }
 }
