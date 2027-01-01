@@ -43,6 +43,7 @@ export class Main implements OnInit, AfterViewChecked, OnDestroy {
 
   chats: WritableSignal<ChatResponse[]> = signal([]);
   chatMessages: WritableSignal<MessageResponse[]> = signal([]);
+  // TODO replace with selectedChatId !!!
   selectedChat: WritableSignal<ChatResponse | null> = signal(null);
   showEmojis: WritableSignal<boolean> = signal(false);
 
