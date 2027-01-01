@@ -27,7 +27,7 @@ export class KeycloakService {
   }
 
   get isTokenValid(): boolean {
-    return this.keycloak.isTokenExpired();
+    return !this.keycloak.isTokenExpired();
   }
 
   get fullName(): string {
